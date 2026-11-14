@@ -1,8 +1,9 @@
 ---
 title: pre-push 與 dash validate 不執行跟著 repo 進版控的 node_modules 工具
 type: fix
-status: in-progress
+status: completed
 created: 2026-11-14
+completed: 2026-11-14
 ---
 
 # pre-push 與 dash validate 不執行跟著 repo 進版控的 node_modules 工具
