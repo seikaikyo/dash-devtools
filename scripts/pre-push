@@ -29,6 +29,14 @@ TMP_EMOJI="$(mktemp "${TMPDIR:-/tmp}/dash_hook.XXXXXXXX")" || exit 1
 TMP_COMMIT="$(mktemp "${TMPDIR:-/tmp}/dash_commit.XXXXXXXX")" || exit 1
 trap 'rm -f "$TMP_EMOJI" "$TMP_COMMIT"' EXIT
 
+# ── node_modules 進了版控就不執行專案內的工具 ──
+# npx 會優先執行專案的 node_modules/.bin；這些檔案若是跟著 repo clone 下來，
+# 執行它們等於執行 repo 作者提供的程式。本機 npm install 的不會進版控。
+TRACKED_NODE_MODULES=false
+if git -C "$PROJECT_ROOT" ls-files | grep -qE '(^|/)node_modules(/|$)'; then
+    TRACKED_NODE_MODULES=true
+fi
+
 # ── 專案類型偵測 ──
 IS_FRONTEND=false
 IS_TYPESCRIPT=false
@@ -196,9 +204,12 @@ if [ "$IS_TYPESCRIPT" = true ]; then
     echo ""
     echo "[>] 步驟 $CURRENT_STEP/$TOTAL_STEPS: 建構檢查..."
 
-    if [ "$IS_VUE" = true ]; then
+    if [ "$TRACKED_NODE_MODULES" = true ]; then
+        fail "[x] node_modules 在版控內，不執行專案自帶的建構工具；請從版控移除後再 push"
+
+    elif [ "$IS_VUE" = true ]; then
         echo "   [vue-tsc] 類型檢查..."
-        if ! (cd "$PROJECT_ROOT" && npx vue-tsc --noEmit 2>&1); then
+        if ! (cd "$PROJECT_ROOT" && npx --no-install vue-tsc --noEmit 2>&1); then
             fail "[x] vue-tsc 類型檢查失敗"
         else
             echo "[v] vue-tsc 通過 $(step_time)"
@@ -206,7 +217,7 @@ if [ "$IS_TYPESCRIPT" = true ]; then
 
     elif [ "$IS_ANGULAR" = true ]; then
         echo "   [ng] 建構檢查..."
-        if ! (cd "$PROJECT_ROOT" && npx ng build --configuration production 2>&1); then
+        if ! (cd "$PROJECT_ROOT" && npx --no-install ng build --configuration production 2>&1); then
             fail "[x] Angular 建構失敗"
         else
             echo "[v] ng build 通過 $(step_time)"
@@ -214,7 +225,7 @@ if [ "$IS_TYPESCRIPT" = true ]; then
 
     elif [ -f "$PROJECT_ROOT/node_modules/.bin/tsc" ]; then
         echo "   [tsc] 類型檢查..."
-        if ! (cd "$PROJECT_ROOT" && npx tsc --noEmit 2>&1); then
+        if ! (cd "$PROJECT_ROOT" && npx --no-install tsc --noEmit 2>&1); then
             fail "[x] tsc 類型檢查失敗"
         else
             echo "[v] tsc 通過 $(step_time)"

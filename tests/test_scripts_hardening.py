@@ -99,3 +99,81 @@ def test_screenshot_syntax():
     result = subprocess.run(['node', '--check', str(SCREENSHOT_JS)],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def _make_vue_repo(tmp_path, track_node_modules):
+    """建一個含 node_modules/.bin/vue-tsc 的測試 repo，執行時會寫標記檔"""
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    (tmp_path / 'home').mkdir()
+    env = {
+        'PATH': os.environ['PATH'],
+        'HOME': str(tmp_path / 'home'),
+        'GIT_CONFIG_GLOBAL': str(tmp_path / 'gitconfig'),
+        'GIT_CONFIG_SYSTEM': '/dev/null',
+    }
+
+    def git(*args):
+        subprocess.run(['git', *args], cwd=repo, check=True,
+                       capture_output=True, env=env)
+
+    marker = tmp_path / 'marker'
+    git('init', '-q')
+    git('config', 'user.email', 'test@example.com')
+    git('config', 'user.name', 'test')
+    (repo / 'package.json').write_text('{"devDependencies":{"vue-tsc":"1"}}\n', encoding='utf-8')
+    (repo / 'tsconfig.json').write_text('{}\n', encoding='utf-8')
+    bin_dir = repo / 'node_modules' / '.bin'
+    bin_dir.mkdir(parents=True)
+    tool = bin_dir / 'vue-tsc'
+    tool.write_text(f'#!/bin/sh\necho ran > "{marker}"\nexit 0\n', encoding='utf-8')
+    tool.chmod(0o755)
+    git('add', 'package.json', 'tsconfig.json')
+    if track_node_modules:
+        git('add', '-f', 'node_modules/.bin/vue-tsc')
+    git('commit', '-qm', 'chore: init')
+    return repo, env, marker
+
+
+def _run_pre_push(tmp_path, repo, env):
+    stub_dir = tmp_path / 'stub'
+    stub_dir.mkdir()
+    stub = stub_dir / 'dash'
+    stub.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+    stub.chmod(0o755)
+    run_env = dict(env)
+    run_env['PATH'] = f"{stub_dir}{os.pathsep}{os.environ['PATH']}"
+    run_env['TMPDIR'] = str(tmp_path)
+    return subprocess.run(['bash', str(PRE_PUSH)], cwd=repo, env=run_env,
+                          input='', capture_output=True, text=True, timeout=120)
+
+
+@pytest.mark.skipif(shutil.which('git') is None or shutil.which('npx') is None,
+                    reason='需要 git 與 npx')
+def test_pre_push_skips_tools_tracked_in_repo(tmp_path):
+    """node_modules 跟著 repo 進版控時，不得執行裡面的程式"""
+    repo, env, marker = _make_vue_repo(tmp_path, track_node_modules=True)
+    result = _run_pre_push(tmp_path, repo, env)
+    assert not marker.exists(), '執行了 repo 自帶的 node_modules/.bin/vue-tsc'
+    assert result.returncode != 0, '版控內含 node_modules 應擋下 push'
+
+
+@pytest.mark.skipif(shutil.which('git') is None or shutil.which('npx') is None,
+                    reason='需要 git 與 npx')
+def test_pre_push_still_runs_locally_installed_tools(tmp_path):
+    """對照組：node_modules 是本機安裝（未進版控）時照常做型別檢查"""
+    repo, env, marker = _make_vue_repo(tmp_path, track_node_modules=False)
+    result = _run_pre_push(tmp_path, repo, env)
+    assert marker.exists(), result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(shutil.which('git') is None, reason='需要 git')
+def test_vite_validator_skips_vue_tsc_tracked_in_repo(tmp_path):
+    from dash_devtools.validators.frontend.vite import ViteValidator
+
+    repo, _env, marker = _make_vue_repo(tmp_path, track_node_modules=True)
+    validator = ViteValidator(repo)
+    validator.check_vue_tsc()
+    assert not marker.exists()
+    assert 'skipped' in validator.result['checks']['vue_tsc']

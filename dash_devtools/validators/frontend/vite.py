@@ -251,9 +251,22 @@ class ViteValidator:
             self.result['checks']['vue_tsc'] = {'skipped': '未安裝 vue-tsc'}
             return
 
+        # node_modules 進了版控時，裡面的程式是 repo 作者提供的，不執行
+        try:
+            tracked = subprocess.run(
+                ['git', '-C', str(self.project_path), 'ls-files'],
+                capture_output=True, text=True, timeout=30
+            ).stdout
+        except Exception:
+            tracked = ''
+        if re.search(r'(^|/)node_modules(/|$)', tracked, re.MULTILINE):
+            self.result['checks']['vue_tsc'] = {'skipped': 'node_modules 在版控內，不執行專案自帶的 vue-tsc'}
+            self.result['warnings'].append('node_modules 在版控內，已跳過 vue-tsc')
+            return
+
         try:
             result = subprocess.run(
-                ['npx', 'vue-tsc', '--noEmit'],
+                ['npx', '--no-install', 'vue-tsc', '--noEmit'],
                 cwd=self.project_path,
                 capture_output=True,
                 text=True,
