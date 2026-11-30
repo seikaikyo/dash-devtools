@@ -13,8 +13,8 @@ from dash_devtools.cli import console
 SENTRY_ORG = 'dashai-vs'
 
 PROJECT_MAP = {
-    'smart-factory-demo': {'url': 'https://factory.dashai.dev', 'sentry': 'factory'},
-    'sukuyodo': {'url': 'https://shukuyo.dashai.dev', 'sentry': 'shukuyo'},
+    'smart-factory-demo': {'url': 'https://factory.seikai.dev', 'sentry': 'factory'},
+    'sukuyodo': {'url': 'https://shukuyo.seikai.dev', 'sentry': 'shukuyo'},
 }
 
 
@@ -84,7 +84,7 @@ def verify(project, url):
     使用範例：
       dash verify .
       dash verify /path/to/project
-      dash verify --url https://factory.dashai.dev
+      dash verify --url https://factory.seikai.dev
     """
     console.print('\n[bold]--- 部署驗證報告 ---[/bold]\n')
 
