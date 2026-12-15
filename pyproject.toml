@@ -59,7 +59,7 @@ analyze = [
     "dotenv-linter>=0.7",
 ]
 api-test = [
-    "schemathesis>=3.36",
+    "schemathesis>=4.36.1",
 ]
 git-analytics = [
     "gitchangelog>=3.0",
