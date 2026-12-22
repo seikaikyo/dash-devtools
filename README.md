@@ -543,29 +543,23 @@ dash doctor
 
 顯示：系統資訊、Python 路徑、套件版本、環境變數
 
-## Git Hooks (Pre-push v3)
+## Git Hooks
 
-全域 pre-push hook，所有專案推送前自動檢查：
+全域 hook，這台電腦的所有 repo 提交與推送時都會經過，不分是人、排程還是 Claude：
 
 ```bash
-# 安裝全域 hook
 git config --global core.hooksPath ~/.config/git/hooks
-cp scripts/pre-push ~/.config/git/hooks/pre-push
-chmod +x ~/.config/git/hooks/pre-push
+cp scripts/pre-commit scripts/pre-push scripts/gitleaks.toml ~/.config/git/hooks/
 ```
 
-Push 前自動執行（依專案類型動態調整步驟數）：
+| 時機 | 檢查 | 說明 |
+|------|------|------|
+| 提交 | 金鑰 | gitleaks 加本地規則，只看暫存區新增的內容，不到 1 秒 |
+| 推送 | 金鑰 | `dash scan`，掃這次要送出的每個 commit |
+| 推送 | 型別 | 有 tsconfig 且裝了 TypeScript 才跑 vue-tsc 或 tsc |
 
-| 步驟 | 前端 | 後端 | 說明 |
-|------|:----:|:----:|------|
-| Emoji 掃描 | v | v | 只掃 git diff 變更檔 + commit message |
-| commit message 格式 | v | v | 禁止 Emoji，建議 `類型: 描述` 格式 |
-| 機敏資料掃描 | v | v | gitleaks 加本地規則 |
-| TypeScript 建構 | v | - | vue-tsc / ng build / tsc（自動偵測） |
-| Python Ruff lint | - | v | check + format 檢查 |
-| 專案驗證 | v | v | dash validate（簡體字、AI 痕跡、品質） |
-
-錯誤阻擋推送，警告放行但顯示提示。每步驟附計時。
+掃描工具不見時擋下，不放行。被擋的紀錄寫在 `~/.claude/push-failures.log`，每日巡檢會報。
+`dash validate` 不在 hook 裡，需要時手動跑。
 
 ## 模板
 

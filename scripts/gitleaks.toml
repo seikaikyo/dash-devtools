@@ -1,0 +1,5 @@
+# scripts/pre-commit 用。明確指定設定檔，被掃的 repo 自帶的 .gitleaks.toml 就不會生效
+title = "global git hooks"
+
+[extend]
+useDefault = true

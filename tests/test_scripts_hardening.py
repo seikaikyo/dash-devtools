@@ -1,6 +1,6 @@
 """scripts/ 底下腳本的強化回歸測試
 
-- pre-push 不得使用固定可猜的暫存檔路徑，且結束時要清乾淨
+- 全域 hook 不得使用固定可猜的暫存檔路徑
 - screenshot.js 預設要保留 Chrome sandbox
 """
 
@@ -17,14 +17,10 @@ SCREENSHOT_JS = SCRIPTS_DIR / 'screenshot.js'
 
 
 def test_pre_push_has_no_fixed_tmp_path():
-    content = PRE_PUSH.read_text(encoding='utf-8')
-    assert '/tmp/dash_hook_$$' not in content
-    assert '/tmp/dash_commit_$$' not in content
-    assert 'mktemp' in content
-    assert 'trap ' in content
-    # mktemp 會先建好空檔，判定必須改看內容
-    assert '[ -s "$TMP_EMOJI" ]' in content
-    assert '[ -s "$TMP_COMMIT" ]' in content
+    # v4 起兩支 hook 都不用暫存檔
+    for hook in ('pre-push', 'pre-commit'):
+        content = (SCRIPTS_DIR / hook).read_text(encoding='utf-8')
+        assert '/tmp' not in content and 'mktemp' not in content, hook
 
 
 def test_pre_push_syntax():
@@ -144,8 +140,12 @@ def _run_pre_push(tmp_path, repo, env):
     run_env = dict(env)
     run_env['PATH'] = f"{stub_dir}{os.pathsep}{os.environ['PATH']}"
     run_env['TMPDIR'] = str(tmp_path)
-    return subprocess.run(['bash', str(PRE_PUSH)], cwd=repo, env=run_env,
-                          input='', capture_output=True, text=True, timeout=120)
+    run_env['DASH_CMD'] = str(stub)
+    run_env['PUSH_FAIL_LOG'] = str(tmp_path / 'failures.log')
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+    # 真的推送時 git 會從標準輸入給每個分支一列
+    return subprocess.run(['bash', str(PRE_PUSH), 'origin', 'url'], cwd=repo, env=run_env,
+                          input=f'refs/heads/main {head} refs/heads/main {"0" * 40}\n', capture_output=True, text=True, timeout=120)
 
 
 @pytest.mark.skipif(shutil.which('git') is None or shutil.which('npx') is None,

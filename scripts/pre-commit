@@ -1,0 +1,63 @@
+#!/bin/bash
+# 全域 pre-commit：只掃這次要提交的內容有沒有金鑰。
+# 金鑰進了 commit 再推上公開 repo，要改寫歷史才清得掉，在提交當下擋最便宜。
+# 不放 emoji、格式、型別檢查。安裝方式見 scripts/pre-push。
+export PATH="/opt/homebrew/bin:$PATH"
+git diff --cached --quiet && exit 0
+ROOT="$(git rev-parse --show-toplevel)" || exit 1
+CFG="$(dirname "$0")/gitleaks.toml"
+PY="${DASH_PY:-$HOME/.pyenv/versions/3.12.12/bin/python}"
+FAIL_LOG="${PUSH_FAIL_LOG:-$HOME/.claude/push-failures.log}"
+bad=""
+
+if ! command -v gitleaks >/dev/null 2>&1 || [ ! -f "$CFG" ]; then
+  bad="找不到 gitleaks 或 ${CFG}，無法掃金鑰"
+elif ! out=$(gitleaks git "$ROOT" --staged --no-banner --redact --verbose --config "$CFG" 2>&1); then
+  bad="gitleaks 找到疑似金鑰"
+  printf '%s\n' "$out" | grep -E '^(RuleID|File|Line):'
+fi
+
+# 本地規則補 gitleaks 認不得的格式，例如資料庫連線字串。
+# -I：不從目前資料夾載入模組，被提交的 repo 放一個同名檔案也不會被執行
+if [ -z "$bad" ]; then
+  out=$("$PY" -I - "$ROOT" 2>&1 <<'PY'
+import subprocess
+import sys
+
+from dash_devtools.hooks.pre_commit import find_secrets, is_scan_ignored, parse_scanignore
+
+root = sys.argv[1]
+# 看的是暫存區的內容，不是工作目錄：兩邊可能不同，會被提交的是暫存區
+patch = subprocess.run(
+    ["git", "-C", root, "-c", "core.quotePath=false", "diff", "--cached", "--no-color", "--no-ext-diff",
+     "--no-textconv", "--no-prefix", "-U0", "--diff-filter=ACMR"],
+    check=True, capture_output=True).stdout.decode("utf-8", "replace")
+added, name, header = {}, "", False
+for line in patch.split("\n"):
+    if line.startswith("diff --git "):
+        header = True
+    elif line.startswith("@@"):
+        header = False
+    elif header and line.startswith("+++ "):
+        name = line[4:].strip().strip('"')
+    elif not header and line.startswith("+"):
+        added.setdefault(name, []).append(line[1:])
+ignore, bad = parse_scanignore(root), False
+for name, lines in added.items():
+    if is_scan_ignored(name, None, ignore):
+        continue
+    for kind in find_secrets("\n".join(lines), name):
+        if not is_scan_ignored(name, kind, ignore):
+            bad = True
+            print(f"  {name}: {kind}")
+sys.exit(1 if bad else 0)
+PY
+  ) || bad="本地規則找到疑似金鑰，或檢查沒跑成功"
+  [ -n "$bad" ] && printf '%s\n' "$out" | tail -8
+fi
+
+if [ -n "$bad" ]; then
+  echo "[x] 提交已取消：$bad"
+  printf '%s|%s|pre-commit|%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ROOT" "$bad" >> "$FAIL_LOG" 2>/dev/null
+  exit 1
+fi
