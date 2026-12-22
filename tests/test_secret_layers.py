@@ -43,7 +43,7 @@ def test_ignores_placeholders(text):
 
 
 def test_local_rules_still_run_when_gitleaks_passes(tmp_path, monkeypatch):
-    monkeypatch.setattr(pre_push, "run_gitleaks_scan", lambda p: {"passed": True, "issues": []})
+    monkeypatch.setattr(pre_push, "run_gitleaks_scan", lambda _path: {"passed": True, "issues": []})
     (tmp_path / "main.go").write_text(f'const dsn = "{CONN}"\n')
     result = pre_push.run_pre_push_check(str(tmp_path))
     assert result["passed"] is False

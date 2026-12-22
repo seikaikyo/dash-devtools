@@ -49,9 +49,9 @@ def claude(project, gen_all):
     for p in projects:
         result = generate_claude_md(p)
         if result['success']:
-            console.print(f"[green]✓[/green] {Path(p).name}")
+            console.print(f"[green]\\[v][/green] {Path(p).name}")
         else:
-            console.print(f"[red]✗[/red] {Path(p).name}: {result.get('error')}")
+            console.print(f"[red]\\[x][/red] {Path(p).name}: {result.get('error')}")
 
 
 @click.group()
@@ -88,9 +88,9 @@ def publish(project, version):
     result = publish_release(project, version)
 
     if result['success']:
-        console.print(f"[green]✓ 已發布 {version}[/green]")
+        console.print(f"[green]\\[v] 已發布 {version}[/green]")
     else:
-        console.print(f"[red]✗ 發布失敗: {result.get('error')}[/red]")
+        console.print(f"[red]\\[x] 發布失敗: {result.get('error')}[/red]")
 
 
 @click.command()
@@ -110,7 +110,7 @@ def scan(project):
     """掃描機敏資料"""
     from ..hooks import run_pre_push_check
 
-    console.print("[yellow]🔍 掃描機敏資料...[/yellow]")
+    console.print("[yellow]掃描機敏資料...[/yellow]")
     result = run_pre_push_check(project)
 
     # 顯示使用的掃描引擎
@@ -118,9 +118,9 @@ def scan(project):
     console.print(f"[dim]  使用 {engine}[/dim]")
 
     if result['passed']:
-        console.print("[green]✓ 安全檢查通過[/green]")
+        console.print("[green]\\[v] 安全檢查通過[/green]")
     else:
-        console.print("[red]✗ 發現機敏資料！[/red]")
+        console.print("[red]\\[x] 發現機敏資料！[/red]")
         for issue in result['issues']:
             console.print(f"  [red]• {issue['file']}: {issue['type']}[/red]")
         raise SystemExit(1)
@@ -179,9 +179,9 @@ def doctor():
         try:
             import importlib.metadata
             ver = importlib.metadata.version(dep)
-            console.print(f"  ✓ {dep}: {ver}")
+            console.print(f"  \\[v] {dep}: {ver}")
         except:
-            console.print(f"  ✗ {dep}: [red]未安裝[/red]")
+            console.print(f"  \\[x] {dep}: [red]未安裝[/red]")
     console.print()
 
     # 可選依賴
@@ -195,9 +195,9 @@ def doctor():
         try:
             import importlib.metadata
             ver = importlib.metadata.version(dep)
-            console.print(f"  ✓ {dep}: {ver} ({desc})")
+            console.print(f"  \\[v] {dep}: {ver} ({desc})")
         except:
-            console.print(f"  ✗ {dep}: [dim]未安裝 ({desc})[/dim]")
+            console.print(f"  \\[x] {dep}: [dim]未安裝 ({desc})[/dim]")
     console.print()
 
     # 環境變數
@@ -206,9 +206,9 @@ def doctor():
     for var in env_vars:
         val = os.environ.get(var)
         if val:
-            console.print(f"  ✓ {var}: [dim]已設定[/dim]")
+            console.print(f"  \\[v] {var}: [dim]已設定[/dim]")
         else:
-            console.print(f"  ✗ {var}: [dim]未設定[/dim]")
+            console.print(f"  \\[x] {var}: [dim]未設定[/dim]")
     console.print()
 
     console.print("[green]診斷完成！[/green]")
