@@ -21,7 +21,8 @@ SENSITIVE_PATTERNS = [
     (r'sk_live_[a-zA-Z0-9]{24,}', 'Stripe Live Key'),
     (r'ghp_[a-zA-Z0-9]{36}', 'GitHub Token'),
     (r'CLERK_SECRET_KEY\s*=\s*["\']?sk_[a-zA-Z0-9_-]{20,}', 'Clerk Secret Key'),
-    (r'-----BEGIN (RSA )?PRIVATE KEY-----', '私鑰'),
+    # 後面要接著金鑰內容才算，文件裡只提到開頭那行的不算
+    (r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\s|\\n)*[A-Za-z0-9+/=]{20,}', '私鑰'),
     (r'AKIA[0-9A-Z]{16}', 'AWS Access Key'),
     # Neon Database API Key (napi_ 開頭)
     (r'napi_[a-zA-Z0-9]{60,}', 'Neon API Key'),
@@ -29,7 +30,37 @@ SENSITIVE_PATTERNS = [
     (r'postgres(?:ql)?://[^:<]+:[^@<]+@[^\s"\']+', 'PostgreSQL 連線字串'),
     # Neon PostgreSQL 密碼 (npg_ 開頭)
     (r'npg_[a-zA-Z0-9]{10,}', 'Neon PostgreSQL 密碼'),
+    # 其他資料庫連線字串（含密碼）；`$`、`{`、`<` 開頭的是樣板變數，不算
+    (r'(?:postgres(?:ql)?\+[a-z0-9]+|mysql(?:\+[a-z0-9]+)?|mongodb(?:\+srv)?|rediss?|amqps?)://'
+     r'[^\s:/@"\'<$`]*:[^\s@<$`{"\']{8,}@[^\s"\']+', '資料庫連線字串'),
+    # Cookie、session、JWT 這類簽章密鑰：等號或冒號後面直接接 32 字元以上的值，有沒有引號都算。
+    # 值要同時有英文與數字，擋掉一般單字與變數名稱
+    (r'(?i)\b[a-z0-9_]*(?:cookie|session|jwt|signing|encryption|auth|gate|nuxt|nextauth)[a-z0-9_]*'
+     r'(?:secret|key|password)\b["\']?\s*[=:]\s*["\']?'
+     r'(?=[a-z0-9+/=_-]*[0-9])(?=[a-z0-9+/=_-]*[a-z])[a-z0-9+/=_-]{32,}["\']?(?=[\s,;}]|$)', '簽章密鑰'),
 ]
+
+
+# 範例值：主機是範例網域或本機、密碼是說明用的字、官方文件的範例金鑰
+_PLACEHOLDER_HOST = re.compile(
+    r'@(?:host|hostname|localhost|127\.0\.0\.1|db|postgres|[^\s/:"\']*\.(?:invalid|test|example)|'
+    r'(?:[^\s/:"\']*\.)?example\.(?:com|org|net|invalid))(?=[:/\s"\'`)?]|$)', re.I)
+_PLACEHOLDER_VALUE = re.compile(r'EXAMPLE$|your[_-]|change[_-]?me|x{6,}|\[redacted\]', re.I)
+
+
+def find_secrets(content, file_name=''):
+    """回傳 {類型: 次數}，範例值不算。文件（.md）裡的密碼賦值是教學範例，不比。"""
+    found = {}
+    for pattern, desc in SENSITIVE_PATTERNS:
+        if desc == '密碼' and file_name.lower().endswith('.md'):
+            continue
+        hits = [
+            m.group(0) for m in re.finditer(pattern, content)
+            if not _PLACEHOLDER_VALUE.search(m.group(0)) and not _PLACEHOLDER_HOST.search(m.group(0))
+        ]
+        if hits:
+            found[desc] = found.get(desc, 0) + len(hits)
+    return found
 
 
 def parse_scanignore(project_path):
@@ -143,15 +174,14 @@ def run_pre_commit_check(project_path):
 
         try:
             content = file_path.read_text(encoding='utf-8')
-            for pattern, desc in SENSITIVE_PATTERNS:
+            for desc in find_secrets(content, file_name):
                 # 跳過 .scanignore 特定 pattern 排除
                 if is_scan_ignored(file_name, desc, scanignore):
                     continue
-                if re.search(pattern, content):
-                    issues.append({
-                        'file': file_name,
-                        'type': desc
-                    })
+                issues.append({
+                    'file': file_name,
+                    'type': desc
+                })
         except Exception:
             pass
 

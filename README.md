@@ -164,26 +164,14 @@ dash release publish --version 1.2.0 /path/to/project
 - .env 檔案提交
 - 敏感資料暴露
 
-#### GitGuardian 整合
+#### 掃描引擎
 
-支援 [GitGuardian](https://www.gitguardian.com/) 掃描引擎，與 GitHub 偵測一致：
+`dash scan` 兩層都跑、結果合併，全部在本機比對，不把內容送到外部服務：
 
-```bash
-# 安裝 ggshield
-pip install ggshield
+1. **gitleaks**：掃還沒推送到遠端的 commit，後面的 commit 已經刪掉的密值也抓得到（`brew install gitleaks`，沒裝就略過這層）
+2. **本地規則**：掃整個專案，涵蓋資料庫連線字串、Cookie 與 session 簽章密鑰、各家金鑰格式
 
-# 設定 API Key
-export GITGUARDIAN_API_KEY="your-api-key"
-
-# 掃描會自動使用 GitGuardian（如果有設定）
-dash scan /path/to/project
-```
-
-掃描優先順序：
-1. **GitGuardian** - 如果有 API Key 且安裝了 ggshield
-2. **本地規則** - 備援，使用內建正則表達式
-
-未設定 `GITGUARDIAN_API_KEY` 時實際把關的是本地規則，不是 GitGuardian。
+誤報用 `.gitleaksignore`（第一層）或 `.scanignore`（第二層）排除。
 
 #### 掃描範圍
 
@@ -572,7 +560,7 @@ Push 前自動執行（依專案類型動態調整步驟數）：
 |------|:----:|:----:|------|
 | Emoji 掃描 | v | v | 只掃 git diff 變更檔 + commit message |
 | commit message 格式 | v | v | 禁止 Emoji，建議 `類型: 描述` 格式 |
-| 機敏資料掃描 | v | v | GitGuardian 或本地規則 |
+| 機敏資料掃描 | v | v | gitleaks 加本地規則 |
 | TypeScript 建構 | v | - | vue-tsc / ng build / tsc（自動偵測） |
 | Python Ruff lint | - | v | check + format 檢查 |
 | 專案驗證 | v | v | dash validate（簡體字、AI 痕跡、品質） |

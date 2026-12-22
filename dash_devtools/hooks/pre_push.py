@@ -2,19 +2,25 @@
 Pre-push 檢查
 
 支援功能：
-1. GitGuardian (ggshield) 機敏資料掃描
+1. 機敏資料掃描（gitleaks 加本地規則）
 2. 測試執行 (Vitest / Jest / Pytest)
 3. 強制門檻：測試失敗禁止推送
 
 使用 --strict 選項強制測試通過才能推送
 """
 
-from .pre_commit import run_pre_commit_check, SENSITIVE_PATTERNS, parse_scanignore, is_scan_ignored
-from ..path_filters import is_gitignored, is_in_ignored_dir, parse_gitignore
+from .pre_commit import run_pre_commit_check, find_secrets, parse_scanignore, is_scan_ignored
+from ..path_filters import is_gitignored, parse_gitignore
+import json
 import re
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+
+
+TEST_FILE = re.compile(r'(?:_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?|^test_.*\.py)$')
 
 
 def run_tests(project_path, strict=False):
@@ -126,77 +132,56 @@ def run_tests(project_path, strict=False):
     }
 
 
-def run_ggshield_scan(project_path):
-    """使用 GitGuardian ggshield 掃描"""
-    try:
-        # 檢查是否有 API Key
-        if not os.environ.get('GITGUARDIAN_API_KEY'):
-            return None
+def run_gitleaks_scan(project_path):
+    """用 gitleaks 掃還沒推送到任何遠端的 commit
 
-        # 檢查 ggshield 是否安裝
-        result = subprocess.run(
-            ['ggshield', '--version'],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL
-        )
-        if result.returncode != 0:
-            return None
-
-        # 執行掃描 (忽略 .claude 本地設定和 node_modules)
-        result = subprocess.run(
-            ['ggshield', 'secret', 'scan', 'path', str(project_path),
-             '--recursive', '--exit-zero', '--json', '--yes',
-             '--ignore-path', '.claude/',
-             '--ignore-path', 'node_modules/',
-             '--ignore-path', '.env',
-             '--ignore-path', '.env.local'],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            cwd=project_path
-        )
-
-        # 解析結果
-        import json
-        try:
-            data = json.loads(result.stdout)
-            issues = []
-
-            # ggshield 輸出格式
-            if 'entities_with_incidents' in data:
-                for entity in data.get('entities_with_incidents', []):
-                    filename = entity.get('filename', 'unknown')
-                    for incident in entity.get('incidents', []):
-                        issues.append({
-                            'file': filename,
-                            'type': incident.get('type', 'Secret'),
-                            'count': 1
-                        })
-
-            return {
-                'passed': len(issues) == 0,
-                'issues': issues,
-                'engine': 'GitGuardian'
-            }
-        except json.JSONDecodeError:
-            return None
-
-    except Exception:
+    只掃這次要推出去的內容，舊歷史的已知範例值不會擋住不相關的推送。
+    誤報用 gitleaks 自己的 .gitleaksignore 排除。沒安裝或不是 git repo 回 None。
+    """
+    if not shutil.which('gitleaks'):
         return None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / 'gitleaks.json'
+            result = subprocess.run(
+                ['gitleaks', 'git', str(project_path), '--log-opts=HEAD --not --remotes',
+                 '--redact', '--no-banner', '--exit-code=0',
+                 '--report-format=json', f'--report-path={report}'],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=120
+            )
+            if result.returncode != 0 or not report.exists():
+                return None
+            found = json.loads(report.read_text(encoding='utf-8') or '[]')
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+    issues = [
+        {'file': f"{f.get('File', '?')}:{f.get('StartLine', '?')}（{f.get('Commit', '')[:8]}）",
+         'type': f.get('RuleID', 'secret'), 'count': 1}
+        for f in found or []
+    ]
+    return {'passed': not issues, 'issues': issues, 'engine': 'gitleaks'}
 
 
 def run_pre_push_check(project_path):
-    """執行 pre-push 檢查 (掃描整個專案)"""
+    """執行 pre-push 檢查
+
+    兩層都跑、結果合併：gitleaks（還沒推送的 commit）與本地規則（整個專案）。
+    認得的格式不同，只跑其中一個會漏（gitleaks 放行資料庫連線字串）。
+    全部在本機比對，不把內容送到外部服務。
+    """
     project = Path(project_path)
-
-    # 優先使用 GitGuardian
-    gg_result = run_ggshield_scan(project_path)
-    if gg_result is not None:
-        return gg_result
-
-    # 備援：使用本地正則表達式
+    engines = []
     issues = []
+
+    gitleaks = run_gitleaks_scan(project_path)
+    if gitleaks is not None:
+        engines.append('gitleaks')
+        issues.extend(gitleaks['issues'])
+    engines.append('本地規則')
 
     # 忽略的目錄和檔案（含 tests / __tests__ — 測試 fixture 常用 fake secret，會誤判）
     ignore_dirs = [
@@ -213,17 +198,26 @@ def run_pre_push_check(project_path):
     gitignore_patterns = parse_gitignore(project)
 
     # 掃描所有檔案（不含 .env，因為應該都在 .gitignore）
-    extensions = ['*.js', '*.ts', '*.jsx', '*.tsx', '*.py', '*.json', '*.yaml', '*.yml']
+    extensions = {
+        '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx', '.vue', '.svelte', '.html',
+        '.py', '.go', '.rs', '.java', '.sql', '.sh', '.bash', '.zsh',
+        '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.md', '.txt',
+    }
 
-    for ext in extensions:
-        for file_path in project.rglob(ext):
+    for folder, subdirs, names in os.walk(project):
+        # 忽略的目錄不往下走（比對路徑元件，不是子字串）
+        subdirs[:] = [
+            d for d in subdirs
+            if d not in ignore_dirs and not (d == 'worktrees' and Path(folder).name == '.claude')
+        ]
+        for name in names:
+            file_path = Path(folder) / name
+            if file_path.suffix.lower() not in extensions:
+                continue
             rel_path = str(file_path.relative_to(project))
 
-            # 跳過忽略的目錄（比對路徑元件，不是子字串）
-            if is_in_ignored_dir(file_path, project, ignore_dirs):
-                continue
-            # 跳過範例檔案
-            if file_path.name in ignore_files:
+            # 跳過範例檔案與測試檔（測試固定用假密值；真密值進版控由 gitleaks 那層掃 commit）
+            if file_path.name in ignore_files or TEST_FILE.search(file_path.name):
                 continue
             # 跳過 .gitignore 中的檔案
             if is_gitignored(rel_path, gitignore_patterns):
@@ -234,21 +228,20 @@ def run_pre_push_check(project_path):
 
             try:
                 content = file_path.read_text(encoding='utf-8')
-                for pattern, desc in SENSITIVE_PATTERNS:
+                for desc, count in find_secrets(content, file_path.name).items():
                     # 跳過 .scanignore 特定 pattern 排除
                     if is_scan_ignored(rel_path, desc, scanignore):
                         continue
-                    matches = re.findall(pattern, content)
-                    if matches:
-                        issues.append({
-                            'file': rel_path,
-                            'type': desc,
-                            'count': len(matches)
-                        })
+                    issues.append({
+                        'file': rel_path,
+                        'type': desc,
+                        'count': count
+                    })
             except Exception:
                 pass
 
     return {
         'passed': len(issues) == 0,
-        'issues': issues
+        'issues': issues,
+        'engine': '、'.join(engines)
     }

@@ -237,7 +237,7 @@ chmod +x ~/.config/git/hooks/pre-push
 |---------|:---:|:---:|------|
 | 絵文字スキャン | v | v | git diff変更ファイル + コミットメッセージのみ |
 | コミットメッセージ形式 | v | v | 絵文字禁止、`type: 説明` 形式を推奨 |
-| 機密データスキャン | v | v | GitGuardianまたはローカルルール |
+| 機密データスキャン | v | v | gitleaksとローカルルール |
 | TypeScriptビルド | v | - | vue-tsc / ng build / tsc（自動検出） |
 | Python Ruff lint | - | v | check + format |
 | プロジェクト検証 | v | v | dash validate（簡体字・AI痕跡・品質） |
@@ -246,7 +246,9 @@ chmod +x ~/.config/git/hooks/pre-push
 
 ### スキャン範囲
 
-`GITGUARDIAN_API_KEY` を設定していない場合、実際にプッシュを止めているのはローカルルールです。
+2層とも常にローカルで実行します。gitleaksは未プッシュのコミットを、ローカルルールはプロジェクト全体を検査し、
+内容を外部サービスへ送信しません。
+
 除外ルールは部分文字列ではなくパス要素で照合します。`node_modules/` `dist/` `tests/` はスキップし、
 パスにその文字列を含むだけの通常のソース（`src/api/distributor.ts`、`src/lib/latest.ts`）はスキャンします。
 `.gitignore` は gitignore の意味論（ディレクトリ規則、ルート固定、`!` 否定）で照合するため、

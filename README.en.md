@@ -237,7 +237,7 @@ Steps are dynamically adjusted by project type:
 |------|:--------:|:-------:|-------------|
 | Emoji scan | v | v | Only scans git diff changed files + commit messages |
 | Commit message format | v | v | Blocks emoji, suggests `type: description` format |
-| Secret scan | v | v | GitGuardian or local regex |
+| Secret scan | v | v | gitleaks plus local regex |
 | TypeScript build | v | - | vue-tsc / ng build / tsc (auto-detected) |
 | Python Ruff lint | - | v | check + format |
 | Project validation | v | v | dash validate (simplified Chinese, AI slop, quality) |
@@ -246,7 +246,9 @@ Errors block the push; warnings pass with a notice. Each step shows elapsed time
 
 ### Scan scope
 
-Without `GITGUARDIAN_API_KEY` the local regex rules are what actually gate the push.
+Both layers always run on this machine: gitleaks checks commits not yet on a remote, and the local
+regex rules check the whole project. Nothing is sent to an external service.
+
 Exclusion rules match path components, not substrings: `node_modules/`, `dist/` and `tests/`
 are skipped, while ordinary sources whose path merely contains those words
 (`src/api/distributor.ts`, `src/lib/latest.ts`) are still scanned. `.gitignore` is matched with

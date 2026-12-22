@@ -115,8 +115,7 @@ def scan(project):
 
     # 顯示使用的掃描引擎
     engine = result.get('engine', '本地規則')
-    if engine == 'GitGuardian':
-        console.print("[dim]  使用 GitGuardian 引擎[/dim]")
+    console.print(f"[dim]  使用 {engine}[/dim]")
 
     if result['passed']:
         console.print("[green]✓ 安全檢查通過[/green]")
@@ -203,7 +202,7 @@ def doctor():
 
     # 環境變數
     console.print("[yellow]相關環境變數[/yellow]")
-    env_vars = ['GEMINI_API_KEY', 'GITGUARDIAN_API_KEY']
+    env_vars = ['GEMINI_API_KEY']
     for var in env_vars:
         val = os.environ.get(var)
         if val:
