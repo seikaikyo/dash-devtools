@@ -106,12 +106,16 @@ def vision(image, output):
 
 @click.command()
 @click.argument('project', type=click.Path(), default='.')
-def scan(project):
+@click.option('--ref', 'refs', multiple=True,
+              help='pre-push hook 用，可重複：「本地 SHA:遠端名稱」。不給就掃 HEAD 上所有未推送的 commit')
+def scan(project, refs):
     """掃描機敏資料"""
+    from rich.markup import escape
+
     from ..hooks import run_pre_push_check
 
     console.print("[yellow]掃描機敏資料...[/yellow]")
-    result = run_pre_push_check(project)
+    result = run_pre_push_check(project, list(refs))
 
     # 顯示使用的掃描引擎
     engine = result.get('engine', '本地規則')
@@ -122,7 +126,7 @@ def scan(project):
     else:
         console.print("[red]\\[x] 發現機敏資料！[/red]")
         for issue in result['issues']:
-            console.print(f"  [red]• {issue['file']}: {issue['type']}[/red]")
+            console.print(f"  [red]• {escape(issue['file'])}: {escape(issue['type'])}[/red]")
         raise SystemExit(1)
 
 
